@@ -20,7 +20,10 @@ export class ConfirmActionStore {
     private readonly pendingActions = new Map<number, PendingAction>();
     private readonly actionHandlers = new Map<string, ActionHandler>();
 
-    constructor(private readonly getTimeoutMs: () => number) {}
+    constructor(
+        private readonly getTimeoutMs: () => number,
+        private readonly onClosed: (id: number) => void = () => undefined,
+    ) {}
 
     private generateId() {
         let id = Math.floor(Math.random() * 1_000_000);
@@ -48,6 +51,7 @@ export class ConfirmActionStore {
                     params,
                     error: `Confirmation timed out after ${Math.ceil(timeoutMs / 1000)} seconds`,
                 });
+                this.onClosed(id);
             }, timeoutMs);
             this.pendingActions.set(id, {
                 action,
@@ -66,6 +70,7 @@ export class ConfirmActionStore {
         if (!pending) return null;
         this.pendingActions.delete(id);
         pending.cancelTimeout();
+        this.onClosed(id);
         const result: PendingActionResult = {
             confirmed,
             action: pending.action,
@@ -80,6 +85,12 @@ export class ConfirmActionStore {
         }
         pending.resolve(result);
         return result;
+    }
+
+    cancelAll() {
+        for (const id of this.pendingActions.keys()) {
+            void this.resolveToolActionConfirmation(id, false);
+        }
     }
 
     registerAction(name: string, handler: ActionHandler) {

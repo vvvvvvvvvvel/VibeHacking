@@ -1,9 +1,11 @@
 /* Inputs */
 .edit-input {
+    box-sizing: border-box;
+    min-width: 0;
     width: 100%;
-    background: rgba(2, 6, 23, 0.6);
-    border: 1px solid rgba(148, 163, 184, 0.3);
-    color: #e2e8f0;
+    background: var(--color-surface-page, #090f1d);
+    border: 1px solid var(--color-line-default, #576373);
+    color: var(--color-fg-strong, #e2e8f0);
     border-radius: var(--mcp-radius-sm);
     padding: var(--mcp-space-1) var(--mcp-space-2);
     font-size: var(--mcp-text-md);
@@ -35,9 +37,9 @@
 
 /* Buttons */
 .icon-btn {
-    background: rgba(148, 163, 184, 0.15);
-    border: 1px solid rgba(148, 163, 184, 0.3);
-    color: #cbd5f5;
+    background: var(--color-surface-subtle, #192336);
+    border: 1px solid var(--color-line-default, #576373);
+    color: var(--color-fg-default, #cbd5f5);
     border-radius: 999px;
     padding: 4px var(--mcp-space-2);
     font-size: var(--mcp-text-xs);
@@ -74,8 +76,8 @@
 }
 
 .icon-btn:not(:disabled):hover {
-    background: rgba(148, 163, 184, 0.25);
-    border-color: rgba(148, 163, 184, 0.45);
+    background: var(--color-surface-hover, #263348);
+    border-color: var(--color-line-default, #576373);
 }
 
 .apply-btn {
@@ -101,29 +103,6 @@
     box-shadow: 0 8px 20px rgba(15, 23, 42, 0.35);
 }
 
-.test-btn {
-    background: rgba(15, 23, 42, 0.8);
-    border: 1px solid rgba(148, 163, 184, 0.35);
-    color: #e2e8f0;
-    border-radius: var(--mcp-radius-sm);
-    padding: var(--mcp-space-1) var(--mcp-space-3);
-    font-weight: 600;
-    cursor: pointer;
-    transition:
-        transform 0.15s ease,
-        box-shadow 0.2s ease;
-}
-
-.test-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-
-.test-btn:not(:disabled):hover {
-    transform: translateY(-1px);
-    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.35);
-}
-
 /* Switch */
 .simple-switch {
     position: relative;
@@ -142,11 +121,12 @@
 }
 
 .simple-switch .track {
+    box-sizing: border-box;
     width: var(--mcp-switch-width);
     height: var(--mcp-switch-height);
     border-radius: 999px;
     background: rgba(51, 65, 85, 0.9);
-    border: 1px solid rgba(148, 163, 184, 0.5);
+    border: 1px solid var(--color-line-default, #576373);
     position: relative;
     transition:
         background 0.2s ease,

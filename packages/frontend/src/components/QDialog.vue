@@ -7,24 +7,10 @@
         <p v-if="message" class="mcp-dialog__text mcp-dialog__action">
             {{ message }}
         </p>
-        <div v-if="hasDetails" class="mcp-dialog__details">
-            <button
-                data-mcp-details-toggle
-                class="mcp-dialog__details-toggle"
-                type="button"
-                @click.stop="toggleDetails"
-            >
-                <span>{{ detailsTitle }}</span>
-                <span data-mcp-details-chevron class="mcp-dialog__details-chevron">
-                    {{ detailsOpen ? "▾" : "▸" }}
-                </span>
-            </button>
-            <div v-show="detailsOpen" data-mcp-details-body class="mcp-dialog__details-body">
-                <div v-for="(line, idx) in detailLines" :key="idx" class="mcp-dialog__details-line">
-                    {{ line }}
-                </div>
-            </div>
-        </div>
+        <details v-if="details" class="mcp-dialog__details">
+            <summary class="mcp-dialog__details-toggle">{{ detailsTitle }}</summary>
+            <pre class="mcp-dialog__details-body">{{ details }}</pre>
+        </details>
         <div class="mcp-dialog__actions">
             <button
                 v-if="showCancel"
@@ -42,8 +28,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
-
 const {
     title = "Test dialog",
     message = "",
@@ -64,17 +48,6 @@ const {
     showCancel?: boolean;
 }>();
 defineEmits<{ ok: []; cancel: [] }>();
-
-const detailsOpen = ref(false);
-const detailLines = computed(() => {
-    if (details === undefined || details === "") return [] as string[];
-    return String(details).split("\n");
-});
-const hasDetails = computed(() => detailLines.value.length > 0);
-
-const toggleDetails = () => {
-    detailsOpen.value = !detailsOpen.value;
-};
 </script>
 
 <style src="../styles/dialog.css"></style>

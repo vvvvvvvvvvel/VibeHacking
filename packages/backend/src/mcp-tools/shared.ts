@@ -5,6 +5,7 @@ import { z } from "zod";
 
 export type ActionPayload = {
     action: string;
+    toolName: string;
     params: Record<string, unknown>;
 };
 
@@ -380,10 +381,4 @@ export const isToolResult = (value: unknown): value is ToolResult => {
                 typeof (item as { text?: unknown }).text === "string",
         )
     );
-};
-
-export const formatDetails = ({ params }: ActionPayload) => {
-    if (params === undefined || Object.keys(params).length === 0) return "";
-    const safeParams = JSON.stringify(params);
-    return `Params:\n${safeParams}`;
 };

@@ -501,7 +501,7 @@ export const registerFindingsTools = ({
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.findings.create",
-        group: ToolGroupId.FindingSafe,
+        group: ToolGroupId.FindingUnsafe,
         toolName: "create_finding",
         description:
             "Create findings for saved requests. " +

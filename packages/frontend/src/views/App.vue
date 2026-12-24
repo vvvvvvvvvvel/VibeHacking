@@ -59,6 +59,7 @@
                             <label class="simple-switch">
                                 <input
                                     type="checkbox"
+                                    aria-label="Enable MCP server"
                                     :checked="enabled"
                                     :disabled="isLocked"
                                     @change="onSimpleToggle"
@@ -80,6 +81,9 @@
                 >
                     <div class="api-guide__summary">
                         <span>Use the MCP URL below in your client.</span>
+                        <span v-if="settings?.authenticationEnabled"
+                            >Token variable: CAIDO_MCP_TOKEN</span
+                        >
                         <span>Install the skill when the client supports Codex skills.</span>
                     </div>
                     <div class="api-guide__examples">
@@ -162,6 +166,7 @@
                         <div class="value">
                             <input
                                 v-model.trim="draftHost"
+                                aria-label="MCP host"
                                 class="edit-input"
                                 type="text"
                                 :disabled="isLocked"
@@ -185,6 +190,7 @@
                         <div class="value">
                             <input
                                 v-model.number="draftPort"
+                                aria-label="MCP port"
                                 class="edit-input"
                                 type="number"
                                 min="1"
@@ -205,6 +211,53 @@
                             </button>
                         </div>
                     </div>
+                </div>
+
+                <div class="api-control auth-row">
+                    <label class="auth-row__label">
+                        <span class="simple-switch">
+                            <input
+                                type="checkbox"
+                                :checked="settings?.authenticationEnabled ?? false"
+                                :disabled="!settings || authBusy || isLocked"
+                                @change="toggleAuthentication"
+                            />
+                            <span class="track"><span class="thumb"></span></span>
+                        </span>
+                        <span>Require bearer tokens</span>
+                    </label>
+                    <div v-if="settings?.authenticationEnabled" class="auth-row__actions">
+                        <div
+                            v-for="endpoint in endpoints"
+                            :key="endpoint.id"
+                            class="server-actions"
+                        >
+                            <span class="label">{{ endpoint.label }}</span>
+                            <button
+                                class="icon-btn icon-only"
+                                type="button"
+                                :disabled="authBusy"
+                                :aria-label="`Copy ${endpoint.label} token`"
+                                :title="`Copy ${endpoint.label} token`"
+                                @click="copyToken(endpoint.id)"
+                            >
+                                <i class="fas fa-copy" aria-hidden="true"></i>
+                            </button>
+                            <button
+                                class="icon-btn icon-only"
+                                type="button"
+                                :disabled="authBusy"
+                                :aria-label="`Rotate ${endpoint.label} token`"
+                                :title="`Rotate ${endpoint.label} token`"
+                                @click="confirmRotation(endpoint.id, endpoint.label)"
+                            >
+                                <i class="fas fa-arrows-rotate" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <span v-else-if="nonLocalHost" class="auth-row__warning" role="status">
+                        Non-local MCP address without authentication
+                    </span>
                 </div>
 
                 <div class="api-control">
@@ -285,6 +338,9 @@
                     >
                         <div class="api-guide__summary">
                             <span>POST JSON to the control URL from localhost.</span>
+                            <span v-if="settings?.authenticationEnabled"
+                                >Token variable: CAIDO_CONTROL_TOKEN</span
+                            >
                             <span>All responses use { ok, result | error }.</span>
                         </div>
                         <div class="api-guide__examples">
@@ -463,7 +519,7 @@
                         Project:
                         <a
                             class="about-link"
-                            href="https://github.com/vvvvvvvvvvel/AFL"
+                            href="https://github.com/vvvvvvvvvvel/VibeHacking"
                             target="_blank"
                             rel="noreferrer"
                         >
@@ -494,6 +550,7 @@
 <script setup lang="ts">
 /* global document, navigator */
 import {
+    type AccessEndpoint,
     MCP_DEFAULT_HOST,
     MCP_DEFAULT_PORT,
     MCP_MAX_CONFIRMATION_TIMEOUT_SECONDS,
@@ -506,6 +563,7 @@ import {
 } from "shared";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
+import { showQDialog } from "@/services/dialog";
 import type { FrontendSDK } from "@/types";
 
 const { sdk } = defineProps<{
@@ -521,6 +579,11 @@ const confirmationTimeoutBusy = ref(false);
 const enabled = ref(false);
 const loading = ref(true);
 const busy = ref(false);
+const authBusy = ref(false);
+const endpoints = [
+    { id: "mcp", label: "MCP" },
+    { id: "control", label: "API control" },
+] as const;
 const draftHost = ref("");
 const draftPort = ref<number | undefined>(undefined);
 const draftConfirmationTimeoutSeconds = ref<number | undefined>(undefined);
@@ -544,7 +607,12 @@ const toolProfileOptions: { value: ToolPermissionProfile; label: string }[] = [
     { value: "full", label: "Full" },
 ];
 
-const isLocked = computed(() => loading.value || busy.value);
+const isLocked = computed(() => loading.value || busy.value || authBusy.value);
+const nonLocalHost = computed(
+    () =>
+        !/^(?:localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)$/i.test(draftHost.value) &&
+        draftHost.value !== "",
+);
 
 const statusText = computed(() => {
     if (loading.value) return "Loading";
@@ -557,11 +625,13 @@ const statusHint = computed(() =>
 );
 
 const applySettings = (next: McpSettings) => {
+    const previous = settings.value;
     settings.value = next;
     enabled.value = next.enabled;
-    draftHost.value = next.host;
-    draftPort.value = next.port;
-    draftConfirmationTimeoutSeconds.value = next.confirmationTimeoutSeconds;
+    if (previous?.host !== next.host) draftHost.value = next.host;
+    if (previous?.port !== next.port) draftPort.value = next.port;
+    if (previous?.confirmationTimeoutSeconds !== next.confirmationTimeoutSeconds)
+        draftConfirmationTimeoutSeconds.value = next.confirmationTimeoutSeconds;
 };
 
 const loadServerState = async () => {
@@ -741,21 +811,83 @@ const copyControlUrl = async () => {
     await copyText(settings.value?.controlUrl, "API control URL");
 };
 
+const authOperation = async (operation: () => Promise<void>) => {
+    if (authBusy.value) return;
+    authBusy.value = true;
+    try {
+        await operation();
+    } catch {
+        sdk.window.showToast("Authentication operation failed.", { variant: "error" });
+    } finally {
+        authBusy.value = false;
+    }
+};
+
+const toggleAuthentication = (event: Event) => {
+    const input = event.target as HTMLInputElement;
+    const next = input.checked;
+    input.checked = settings.value?.authenticationEnabled ?? false;
+    const apply = () =>
+        void authOperation(async () => {
+            applySettings(await sdk.backend.setAuthenticationEnabled(next));
+        });
+    if (next) apply();
+    else
+        showQDialog(sdk, {
+            title: "Disable authentication?",
+            kicker: "Server",
+            message: "Both tokens will be deleted. Clients will no longer need a token.",
+            okText: "Disable",
+            onOk: apply,
+        });
+};
+
+const copyToken = (endpoint: AccessEndpoint) =>
+    authOperation(async () => {
+        await copyText(await sdk.backend.getAccessToken(endpoint), "Token");
+    });
+
+const confirmRotation = (endpoint: AccessEndpoint, label: string) => {
+    showQDialog(sdk, {
+        title: `Rotate ${label} token?`,
+        kicker: "Server",
+        message: "The old token will stop working immediately.",
+        okText: "Rotate",
+        onOk: () =>
+            void authOperation(async () => {
+                await sdk.backend.rotateAccessToken(endpoint);
+                sdk.window.showToast(`${label} token rotated.`, { variant: "success" });
+            }),
+    });
+};
+
 const mcpUrl = computed(() => settings.value?.url ?? "http://127.0.0.1:3333/mcp");
 const controlUrl = computed(() => settings.value?.controlUrl ?? "http://127.0.0.1:3333/control");
 
 const controlCurl = (payload: string) =>
-    `curl -sS -X POST "${controlUrl.value}" -H "content-type: application/json" -d '${payload}'`;
+    `curl -sS -X POST "${controlUrl.value}"` +
+    (settings.value?.authenticationEnabled === true
+        ? ' -H "Authorization: Bearer $CAIDO_CONTROL_TOKEN"'
+        : "") +
+    ` -H "content-type: application/json" -d '${payload}'`;
 
 const clientGuideExamples = computed<ClientGuideExample[]>(() => [
     {
         title: "Codex",
-        command: `codex mcp add caido --url ${mcpUrl.value}`,
+        command:
+            `codex mcp add caido --url ${mcpUrl.value}` +
+            (settings.value?.authenticationEnabled === true
+                ? " --bearer-token-env-var CAIDO_MCP_TOKEN"
+                : ""),
         copyLabel: "Codex command",
     },
     {
         title: "Claude",
-        command: `claude mcp add --transport http caido ${mcpUrl.value}`,
+        command:
+            `claude mcp add --transport http caido ${mcpUrl.value}` +
+            (settings.value?.authenticationEnabled === true
+                ? ' --header "Authorization: Bearer $CAIDO_MCP_TOKEN"'
+                : ""),
         copyLabel: "Claude command",
     },
 ]);

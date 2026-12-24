@@ -8,22 +8,24 @@ import { MCP_PLUGIN_VERSION } from "shared";
 
 import type { ConfirmActionStore } from "./confirm-actions";
 import { registerMcpTools } from "./mcp-tools";
-import type { HandlerResult, HttpHandler } from "./server";
+import { type HandlerResult, type HttpHandler, MAX_BODY_BYTES } from "./server";
 import type { ToolPermissionsStore } from "./tool-permissions";
 import type { MCPSDK } from "./types/sdk";
 
-const MCP_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
+const MAX_SSE_STREAMS = 8;
+
+type SseStream = {
+    server: McpServer;
+    transport: WebStandardStreamableHTTPServerTransport;
+    socket?: Socket;
+};
 
 export class McpRuntime {
     private readonly sdk: MCPSDK;
     private readonly confirmStore: ConfirmActionStore;
     private readonly permissionsStore: ToolPermissionsStore;
-    private toolsByAction: Map<string, RegisteredTool> = new Map();
-    private server: McpServer | undefined;
-    private activeSseSocket: Socket | undefined;
-    private activeSseTransport: WebStandardStreamableHTTPServerTransport | undefined;
-    private activeSseServer: McpServer | undefined;
-    private activeSseToolsByAction: Map<string, RegisteredTool> | undefined;
+    private registry: McpServer | undefined;
+    private readonly streams = new Set<SseStream>();
 
     constructor(
         sdk: MCPSDK,
@@ -35,45 +37,22 @@ export class McpRuntime {
         this.permissionsStore = permissionsStore;
     }
 
-    private getServer() {
-        if (!this.server) {
-            this.server = new McpServer(
-                {
-                    name: "vibe-hacking-server",
-                    version: MCP_PLUGIN_VERSION,
-                },
-                {
-                    capabilities: {
-                        tools: {},
-                    },
-                },
-            );
-            const registry = registerMcpTools(
-                this.server,
-                this.sdk,
-                this.confirmStore,
-                this.permissionsStore,
-            );
-            this.toolsByAction = registry.toolsByAction;
-            this.applyToolPermissions();
-        }
-        return this.server;
-    }
-
     initializeTools() {
-        this.getServer();
+        // Populate the permissions UI even before the first MCP client connects.
+        this.registry ??= this.createRequestServer();
     }
 
     applyToolPermissions() {
-        this.applyToolPermissionsTo(this.toolsByAction);
-        this.applyToolPermissionsTo(this.activeSseToolsByAction);
-        this.server?.sendToolListChanged();
-        this.activeSseServer?.sendToolListChanged();
+        // GET transports carry notifications only. POSTs get a fresh tool registry.
+        for (const stream of this.streams) {
+            stream.server.sendToolListChanged();
+        }
     }
 
-    private applyToolPermissionsTo(toolsByAction: Map<string, RegisteredTool> | undefined) {
-        for (const [action, tool] of toolsByAction?.entries() ?? []) {
+    private applyToolPermissionsTo(toolsByAction: Map<string, RegisteredTool>) {
+        for (const [action, tool] of toolsByAction.entries()) {
             const mode = this.permissionsStore.getModeForAction(action);
+            if (tool.enabled === (mode !== "disabled")) continue;
             if (mode === "disabled") {
                 tool.disable();
             } else {
@@ -86,6 +65,7 @@ export class McpRuntime {
         return new WebStandardStreamableHTTPServerTransport({
             sessionIdGenerator: undefined,
             enableJsonResponse: true,
+            maxRequestBodySize: MAX_BODY_BYTES,
         });
     }
 
@@ -108,7 +88,7 @@ export class McpRuntime {
             this.permissionsStore,
         );
         this.applyToolPermissionsTo(registry.toolsByAction);
-        return { server, toolsByAction: registry.toolsByAction };
+        return server;
     }
 
     private async handleTransportRequest(
@@ -118,7 +98,7 @@ export class McpRuntime {
         let parsedBody: unknown;
         if (req.method === "POST") {
             const contentLength = Number(req.headers.get("content-length") ?? 0);
-            if (contentLength <= MCP_MAX_REQUEST_BODY_SIZE) {
+            if (contentLength <= MAX_BODY_BYTES) {
                 try {
                     // caido:http bodies are not Web ReadableStreams. Supplying parsedBody lets the
                     // MCP transport retain its protocol validation without reading body.getReader().
@@ -168,7 +148,7 @@ export class McpRuntime {
 
     createHandler(): HttpHandler {
         this.ensureGlobals();
-        this.getServer();
+        this.initializeTools();
 
         return async (req: CaidoRequest): Promise<CaidoResponse | HandlerResult> =>
             await this.handleHttpRequest(req);
@@ -180,65 +160,11 @@ export class McpRuntime {
                 status: 405,
             });
         }
-        if (req.method === "GET") {
-            let mcpServer: McpServer | undefined;
-            let toolsByAction: Map<string, RegisteredTool> | undefined;
-            let mcpTransport: WebStandardStreamableHTTPServerTransport | undefined;
-            try {
-                await this.closeActiveSse();
-                const requestServer = this.createRequestServer();
-                mcpServer = requestServer.server;
-                toolsByAction = requestServer.toolsByAction;
-                mcpTransport = this.createTransport();
-                await mcpServer.connect(mcpTransport);
-                const response = await this.handleTransportRequest(mcpTransport, req);
-                const contentType = response.headers.get("content-type") ?? "";
-                const isSse = contentType.includes("text/event-stream");
-                if (!isSse) {
-                    await this.closeRequestResources(mcpServer, mcpTransport);
-                    return response;
-                }
-                const sseServer = mcpServer;
-                const sseTransport = mcpTransport;
-                const sseToolsByAction = toolsByAction;
-                return {
-                    response,
-                    keepOpen: true,
-                    onSocket: (socket) => {
-                        this.activeSseSocket = socket;
-                        this.activeSseTransport = sseTransport;
-                        this.activeSseServer = sseServer;
-                        this.activeSseToolsByAction = sseToolsByAction;
-                        socket.on("close", () => {
-                            if (this.activeSseSocket === socket) {
-                                this.activeSseSocket = undefined;
-                            }
-                            if (this.activeSseTransport === sseTransport) {
-                                this.activeSseTransport = undefined;
-                            }
-                            if (this.activeSseServer === sseServer) {
-                                this.activeSseServer = undefined;
-                                this.activeSseToolsByAction = undefined;
-                            }
-                            sseTransport.closeStandaloneSSEStream();
-                            (sseTransport as { close?: () => void }).close?.();
-                            void sseServer.close();
-                        });
-                        socket.on("error", () => undefined);
-                    },
-                };
-            } catch (err) {
-                await this.closeRequestResources(mcpServer, mcpTransport);
-                this.sdk.console.error(`MCP SSE handleRequest failed: ${err}`);
-                return new CaidoResponse(new Blob(["Internal Server Error"]), {
-                    status: 500,
-                });
-            }
-        }
+        if (req.method === "GET") return await this.openSse(req);
         let mcpServer: McpServer | undefined;
         let mcpTransport: WebStandardStreamableHTTPServerTransport | undefined;
         try {
-            mcpServer = this.createRequestServer().server;
+            mcpServer = this.createRequestServer();
             mcpTransport = this.createTransport();
             await mcpServer.connect(mcpTransport);
             return await this.handleTransportRequest(mcpTransport, req);
@@ -252,36 +178,60 @@ export class McpRuntime {
         }
     }
 
-    async stop() {
-        await this.closeActiveSse();
+    private async openSse(req: CaidoRequest): Promise<CaidoResponse | HandlerResult> {
+        if (this.streams.size >= MAX_SSE_STREAMS) {
+            return new CaidoResponse(new Blob(["Too many SSE clients"]), { status: 429 });
+        }
+        // Reserve a slot before connecting so concurrent GETs cannot exceed the limit.
+        const stream: SseStream = {
+            server: this.createRequestServer(),
+            transport: this.createTransport(),
+        };
+        this.streams.add(stream);
+        try {
+            await stream.server.connect(stream.transport);
+            const response = await this.handleTransportRequest(stream.transport, req);
+            if (response.headers.get("content-type")?.includes("text/event-stream") !== true) {
+                await this.closeSse(stream);
+                return response;
+            }
+            if (!this.streams.has(stream)) {
+                await this.closeRequestResources(stream.server, stream.transport);
+                return new CaidoResponse(new Blob(["Stream closed"]), { status: 503 });
+            }
+            return {
+                response,
+                keepOpen: true,
+                onSocket: (socket) => {
+                    if (!this.streams.has(stream) || socket.destroyed === true) {
+                        socket.destroy();
+                        void this.closeSse(stream);
+                        return;
+                    }
+                    stream.socket = socket;
+                    socket.once("close", () => void this.closeSse(stream));
+                },
+            };
+        } catch (err) {
+            await this.closeSse(stream);
+            this.sdk.console.error(`MCP SSE handleRequest failed: ${err}`);
+            return new CaidoResponse(new Blob(["Internal Server Error"]), { status: 500 });
+        }
     }
 
-    private async closeActiveSse() {
-        const socket = this.activeSseSocket;
-        const transport = this.activeSseTransport;
-        const server = this.activeSseServer;
+    async stop() {
+        this.confirmStore.cancelAll();
+        await Promise.all(Array.from(this.streams, (stream) => this.closeSse(stream)));
+    }
 
-        this.activeSseSocket = undefined;
-        this.activeSseTransport = undefined;
-        this.activeSseServer = undefined;
-        this.activeSseToolsByAction = undefined;
-
+    private async closeSse(stream: SseStream) {
+        if (!this.streams.delete(stream)) return;
         try {
-            socket?.destroy();
+            stream.socket?.destroy();
         } catch {
-            // Ignore socket close errors.
+            // The peer may have already disconnected.
         }
-        try {
-            transport?.closeStandaloneSSEStream();
-            (transport as { close?: () => void } | undefined)?.close?.();
-        } catch {
-            // Ignore transport close errors.
-        }
-        try {
-            await server?.close();
-        } catch {
-            // Ignore MCP server close errors.
-        }
+        await this.closeRequestResources(stream.server, stream.transport);
     }
 
     private async closeRequestResources(
@@ -290,7 +240,7 @@ export class McpRuntime {
     ) {
         try {
             transport?.closeStandaloneSSEStream();
-            (transport as { close?: () => void } | undefined)?.close?.();
+            await transport?.close();
         } catch {
             // Ignore transport close errors.
         }

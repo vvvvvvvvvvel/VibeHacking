@@ -2,7 +2,7 @@
 import { readFile } from "fs/promises";
 import { resolve } from "path";
 
-import { buildClientSchema, parse, validate } from "graphql";
+import { buildClientSchema, NoDeprecatedCustomRule, parse, validate } from "graphql";
 
 import * as documents from "../packages/backend/src/graphql";
 
@@ -22,6 +22,7 @@ const main = async () => {
 
     const schema = buildClientSchema(introspection.data as Parameters<typeof buildClientSchema>[0]);
     const failures: string[] = [];
+    const deprecations = new Set<string>();
     let validated = 0;
 
     for (const [name, value] of Object.entries(documents)) {
@@ -30,11 +31,21 @@ const main = async () => {
         }
         validated += 1;
         try {
-            const errors = validate(schema, parse(value));
+            const document = parse(value);
+            const errors = validate(schema, document);
             for (const error of errors) failures.push(`${name}: ${error.message}`);
+            if (errors.length === 0) {
+                for (const warning of validate(schema, document, [NoDeprecatedCustomRule])) {
+                    deprecations.add(`${name}: ${warning.message}`);
+                }
+            }
         } catch (error) {
             failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
         }
+    }
+
+    if (deprecations.size > 0) {
+        console.warn("Deprecated GraphQL usage:\n" + Array.from(deprecations).join("\n"));
     }
 
     if (failures.length > 0) {

@@ -365,7 +365,7 @@ export const registerTamperTools = ({ server, sdk, graphql, store, permissions }
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.tamper.createCollection",
-        group: ToolGroupId.TamperSafe,
+        group: ToolGroupId.TamperUnsafe,
         toolName: "create_tamper_rule_collection",
         description: "Create Tamper rule collections.",
         inputSchema: createCollectionSchema,
@@ -387,7 +387,7 @@ export const registerTamperTools = ({ server, sdk, graphql, store, permissions }
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.tamper.renameCollection",
-        group: ToolGroupId.TamperSafe,
+        group: ToolGroupId.TamperUnsafe,
         toolName: "rename_tamper_rule_collection",
         description: "Rename Tamper rule collections.",
         inputSchema: renameCollectionSchema,
@@ -432,7 +432,7 @@ export const registerTamperTools = ({ server, sdk, graphql, store, permissions }
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.tamper.createRule",
-        group: ToolGroupId.TamperSafe,
+        group: ToolGroupId.TamperUnsafe,
         toolName: "create_tamper_rule",
         description:
             "Create Tamper rules. " +
@@ -514,7 +514,7 @@ export const registerTamperTools = ({ server, sdk, graphql, store, permissions }
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.tamper.renameRule",
-        group: ToolGroupId.TamperSafe,
+        group: ToolGroupId.TamperUnsafe,
         toolName: "rename_tamper_rule",
         description: "Rename Tamper rules.",
         inputSchema: renameRuleSchema,
@@ -554,7 +554,7 @@ export const registerTamperTools = ({ server, sdk, graphql, store, permissions }
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.tamper.toggleRule",
-        group: ToolGroupId.TamperSafe,
+        group: ToolGroupId.TamperUnsafe,
         toolName: "toggle_tamper_rule",
         description: "Enable or disable Tamper rules.",
         inputSchema: toggleRuleSchema,
@@ -577,7 +577,7 @@ export const registerTamperTools = ({ server, sdk, graphql, store, permissions }
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.tamper.moveRule",
-        group: ToolGroupId.TamperSafe,
+        group: ToolGroupId.TamperUnsafe,
         toolName: "move_tamper_rule",
         description: "Move Tamper rules to another collection.",
         inputSchema: moveRuleSchema,
@@ -600,7 +600,7 @@ export const registerTamperTools = ({ server, sdk, graphql, store, permissions }
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.tamper.rankRule",
-        group: ToolGroupId.TamperSafe,
+        group: ToolGroupId.TamperUnsafe,
         toolName: "rank_tamper_rule",
         description: "Reorder a Tamper rule with before_id or after_id.",
         inputSchema: z

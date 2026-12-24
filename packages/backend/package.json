@@ -1,6 +1,6 @@
 {
     "name": "backend",
-    "version": "4.0.0",
+    "version": "4.1.0",
     "description": "MCP backend",
     "type": "module",
     "types": "src/index.ts",
@@ -14,7 +14,7 @@
     },
     "devDependencies": {
         "@caido/quickjs-types": "^0.26.0",
-        "@caido/sdk-backend": "^0.58.3"
+        "@caido/sdk-backend": "^0.59.2"
     },
     "keywords": [],
     "author": "vvvvvvvvvvel",

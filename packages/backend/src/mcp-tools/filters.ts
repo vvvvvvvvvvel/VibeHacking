@@ -118,7 +118,7 @@ export const registerFilterTools = ({ server, sdk, graphql, store, permissions }
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.filters.create",
-        group: ToolGroupId.FilterSafe,
+        group: ToolGroupId.FilterUnsafe,
         toolName: "create_filter_preset",
         description:
             "Create saved HTTPQL filters. global defaults to false (project-local); set true for a global preset. " +

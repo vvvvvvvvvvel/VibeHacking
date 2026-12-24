@@ -5,39 +5,50 @@ let stopConfirmEvent: (() => void) | undefined;
 
 export const registerConfirmDialog = (sdk: FrontendSDK) => {
     if (stopConfirmEvent !== undefined) return;
-    const subscription = sdk.backend.onEvent(
+    const dialogs = new Map<number, { close: () => void }>();
+    const requested = sdk.backend.onEvent(
         "vibe-hacking:tool-action-confirmation-requested",
-        (action, details, id) => {
-            showQDialog(sdk, {
-                title: "Confirm action",
-                kicker: "MCP",
-                message: action,
+        (tool, details, id, summary) => {
+            const answer = (confirmed: boolean) => {
+                if (!dialogs.delete(id)) return;
+                void sdk.backend
+                    .resolveToolActionConfirmation(id, confirmed)
+                    .then((accepted) => {
+                        if (!accepted)
+                            sdk.window.showToast("Confirmation already closed.", {
+                                variant: "info",
+                            });
+                    })
+                    .catch(() =>
+                        sdk.window.showToast("Could not submit confirmation.", {
+                            variant: "error",
+                        }),
+                    );
+            };
+            const dialog = showQDialog(sdk, {
+                title: tool,
+                kicker: "MCP confirmation",
+                message: summary,
                 detailsTitle: "Details",
                 details,
-                okText: "OK",
-                cancelText: "Cancel",
-                showCancel: true,
+                okText: "Approve",
+                cancelText: "Deny",
                 closeOnMask: false,
-                onOk: () => {
-                    void sdk.backend
-                        .resolveToolActionConfirmation(Number(id), true)
-                        .catch((err) => {
-                            sdk.window.showToast(`Failed to confirm action.\n${err}`, {
-                                variant: "error",
-                            });
-                        });
-                },
-                onCancel: () => {
-                    void sdk.backend
-                        .resolveToolActionConfirmation(Number(id), false)
-                        .catch((err) => {
-                            sdk.window.showToast(`Failed to cancel action.\n${err}`, {
-                                variant: "error",
-                            });
-                        });
-                },
+                onOk: () => answer(true),
+                onCancel: () => answer(false),
             });
+            dialogs.set(id, dialog);
         },
     );
-    stopConfirmEvent = subscription.stop;
+    const closed = sdk.backend.onEvent("vibe-hacking:tool-action-confirmation-closed", (id) => {
+        const dialog = dialogs.get(id);
+        dialogs.delete(id);
+        dialog?.close();
+    });
+    stopConfirmEvent = () => {
+        requested.stop();
+        closed.stop();
+        for (const dialog of dialogs.values()) dialog.close();
+        dialogs.clear();
+    };
 };

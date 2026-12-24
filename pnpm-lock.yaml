@@ -81,8 +81,8 @@ importers:
         specifier: ^0.26.0
         version: 0.26.0
       '@caido/sdk-backend':
-        specifier: ^0.58.3
-        version: 0.58.3
+        specifier: ^0.59.2
+        version: 0.59.2
 
   packages/frontend:
     dependencies:
@@ -91,8 +91,8 @@ importers:
         version: 3.5.44(typescript@6.0.3)
     devDependencies:
       '@caido/sdk-frontend':
-        specifier: ^0.58.3
-        version: 0.58.3(@ai-sdk/provider@3.0.5)(@codemirror/state@6.5.4)(@codemirror/view@6.39.11)(vue@3.5.44(typescript@6.0.3))
+        specifier: ^0.59.2
+        version: 0.59.2(@ai-sdk/provider@3.0.5)(@codemirror/state@6.5.4)(@codemirror/view@6.39.11)(vue@3.5.44(typescript@6.0.3))
       '@vue/tsconfig':
         specifier: ^0.9.1
         version: 0.9.1(typescript@6.0.3)(vue@3.5.44(typescript@6.0.3))
@@ -162,11 +162,11 @@ packages:
   '@caido/quickjs-types@0.26.0':
     resolution: {integrity: sha512-Nnpu87fnTvVxEdLUQXAc9d763vj13GPcQEhSWireuLlDPDgxM/7dK8kZdOhGX/BhWRRZ7nUzNc3IdN+OVdsoSA==}
 
-  '@caido/sdk-backend@0.58.3':
-    resolution: {integrity: sha512-BZH7I2v/fvnUDMq1OrrK5peK+twsg62h+O1WiFYA/ttT7x/2XGXSBe4P6HMi+v1S6w7Ljs6ISOoo3SbSsnR5/A==}
+  '@caido/sdk-backend@0.59.2':
+    resolution: {integrity: sha512-C56jPwIRVSIw8dXj0ZReiGAJbFPlO+yhUKTok9/P0B9POWNcCds+W0F/6oUXpfSnskQ/E0cqYD1wJDTbn6KsgQ==}
 
-  '@caido/sdk-frontend@0.58.3':
-    resolution: {integrity: sha512-2U+Yw5CFy7/yvV2oP8N43AzkE0WAH0FEq5sgdFegP+sYqhXcV+xqP5AktHAHZZhfhT4AtZpKygJzPN39iAwU9g==}
+  '@caido/sdk-frontend@0.59.2':
+    resolution: {integrity: sha512-Avp2c9Zgt9EEyUuRxtiTlXqSRCYJTfBuM6W5t+VnahpkBNqQ0mbFkdmkBTqZATAgzTd7rHoD1lo04ckxjDgnUQ==}
     peerDependencies:
       '@ai-sdk/provider': ^3.0.1
       '@codemirror/state': ^6.0.0
@@ -3098,12 +3098,12 @@ snapshots:
 
   '@caido/quickjs-types@0.26.0': {}
 
-  '@caido/sdk-backend@0.58.3':
+  '@caido/sdk-backend@0.59.2':
     dependencies:
       '@caido/quickjs-types': 0.26.0
       '@caido/sdk-shared': 0.2.2
 
-  '@caido/sdk-frontend@0.58.3(@ai-sdk/provider@3.0.5)(@codemirror/state@6.5.4)(@codemirror/view@6.39.11)(vue@3.5.44(typescript@6.0.3))':
+  '@caido/sdk-frontend@0.59.2(@ai-sdk/provider@3.0.5)(@codemirror/state@6.5.4)(@codemirror/view@6.39.11)(vue@3.5.44(typescript@6.0.3))':
     dependencies:
       '@ai-sdk/provider': 3.0.5
       '@codemirror/state': 6.5.4

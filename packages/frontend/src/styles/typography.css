@@ -27,27 +27,27 @@
     margin: 0;
     font-size: var(--mcp-text-2xl);
     font-weight: 700;
-    color: #f3f4f6;
+    color: var(--color-fg-strong, #f3f4f6);
 }
 
 .mcp-kicker {
     text-transform: uppercase;
-    letter-spacing: 0.3em;
+    letter-spacing: 0;
     font-size: var(--mcp-text-xs);
-    color: #9aa6b2;
+    color: var(--color-fg-muted, #9aa6b2);
     margin: 0 0 var(--mcp-space-2);
 }
 
 .mcp-sub {
     margin: var(--mcp-space-1) 0 0;
-    color: #c7d0db;
-    max-width: 560px;
+    color: var(--color-fg-default, #c7d0db);
+    max-width: 640px;
 }
 
 /* Labels */
 .label {
     font-size: var(--mcp-text-xs);
-    letter-spacing: 0.08em;
+    letter-spacing: 0;
     text-transform: uppercase;
     color: var(--mcp-color-label);
     margin-bottom: var(--mcp-space-1);
@@ -56,7 +56,7 @@
 .value {
     font-size: var(--mcp-text-lg);
     font-weight: 600;
-    color: #f1f5f9;
+    color: var(--color-fg-strong, #f1f5f9);
     line-height: 1.35;
 }
 

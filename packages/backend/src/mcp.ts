@@ -1,4 +1,5 @@
 import {
+    type AccessEndpoint,
     MCP_CONTROL_ENDPOINT_PATH,
     MCP_ENDPOINT_PATH,
     type McpServerState,
@@ -6,6 +7,7 @@ import {
     type ToolPermissionProfile,
 } from "shared";
 
+import { AccessTokens } from "./access-tokens";
 import { ConfirmActionStore } from "./confirm-actions";
 import { createMcpControlHandler } from "./mcp-control";
 import { McpListenerManager } from "./mcp-listeners";
@@ -26,6 +28,7 @@ export class McpHttpServer {
     private initialized = false;
     private settingsMutationQueue: Promise<void> = Promise.resolve();
     private readonly settingsStore: McpSettingsStore;
+    private readonly access: AccessTokens;
     private readonly runtime: McpRuntime;
     private readonly listeners: McpListenerManager;
     private readonly sdk: MCPSDK;
@@ -36,7 +39,17 @@ export class McpHttpServer {
 
     constructor(sdk: MCPSDK, opts: McpServerOptions = {}) {
         this.settingsStore = new McpSettingsStore(sdk);
-        this.confirmStore = new ConfirmActionStore(() => this.settingsStore.confirmationTimeoutMs);
+        this.access = new AccessTokens(sdk.kv);
+        this.confirmStore = new ConfirmActionStore(
+            () => this.settingsStore.confirmationTimeoutMs,
+            (id) => {
+                try {
+                    sdk.api.send("vibe-hacking:tool-action-confirmation-closed", id);
+                } catch {
+                    sdk.console.error("Failed to dismiss confirmation in Caido.");
+                }
+            },
+        );
         this.permissionsStore = new ToolPermissionsStore(sdk);
         this.runtime = new McpRuntime(sdk, this.confirmStore, this.permissionsStore);
         this.sdk = sdk;
@@ -56,6 +69,7 @@ export class McpHttpServer {
         });
         this.listeners = new McpListenerManager({
             sdk,
+            access: this.access,
             controlEndpointPath: MCP_CONTROL_ENDPOINT_PATH,
             mcpEndpointPath: MCP_ENDPOINT_PATH,
             controlHandler: this.controlHandler,
@@ -89,6 +103,7 @@ export class McpHttpServer {
                     this.settingsStore.applySnapshot(snapshot);
                 }
                 await this.permissionsStore.load();
+                await this.access.load();
                 this.runtime.initializeTools();
                 await this.start();
                 this.initialized = true;
@@ -117,7 +132,34 @@ export class McpHttpServer {
         return this.settingsStore.getMcpServerSettings(
             MCP_ENDPOINT_PATH,
             MCP_CONTROL_ENDPOINT_PATH,
+            this.access.enabled,
         );
+    }
+
+    async setAuthenticationEnabled(enabled: boolean) {
+        await this.initializeMcpServer();
+        return this.enqueueSettingsMutation(async () => {
+            const previous = this.access.enabled;
+            await this.access.setEnabled(enabled);
+            if (previous !== this.access.enabled) {
+                await this.runtime.stop();
+                this.emitSettingsChanged();
+            }
+            return this.getMcpServerSettings();
+        });
+    }
+
+    async getAccessToken(endpoint: AccessEndpoint) {
+        await this.initializeMcpServer();
+        return this.access.get(endpoint);
+    }
+
+    async rotateAccessToken(endpoint: AccessEndpoint) {
+        await this.initializeMcpServer();
+        return this.enqueueSettingsMutation(async () => {
+            await this.access.rotate(endpoint);
+            if (endpoint === "mcp") await this.runtime.stop();
+        });
     }
 
     getToolGroupPermissionModes() {
@@ -229,6 +271,10 @@ export class McpHttpServer {
             port: this.settingsStore.port,
             mcpEnabled: this.settingsStore.enabled,
         });
+    }
+
+    async stop() {
+        await this.listeners.stop();
     }
 
     async resolveToolActionConfirmation(id: number, confirmed: boolean) {

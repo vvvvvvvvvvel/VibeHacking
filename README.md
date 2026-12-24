@@ -33,6 +33,41 @@ The repository also includes agent workflow guides under [`skills/`](./skills/).
 guide is [`skills/caido-mcp/SKILL.md`](./skills/caido-mcp/SKILL.md); each skill keeps its own
 references inside its bundle.
 
+## Access and limits
+
+**Require bearer tokens** is off by default. Without it, any local process can change
+settings through control, even when MCP is stopped. Keep the default loopback binding.
+Anyone who can reach an enabled MCP endpoint can use the tools allowed by its profile.
+Bearer tokens do not encrypt HTTP traffic.
+
+Enable the switch in Server to generate separate MCP and control tokens. Copy or rotate
+each token there. Clients send `Authorization: Bearer <token>`. The setup examples use
+`CAIDO_MCP_TOKEN` and `CAIDO_CONTROL_TOKEN` respectively. Do not give the control token
+to MCP clients. Tokens are stored in non-exportable Caido KV, never returned by either
+HTTP endpoint. Disabling authentication deletes both tokens.
+
+Both endpoints require the listener's Host and port and reject requests with Origin.
+They are intended for native clients, not direct calls from web pages. Control requires
+JSON and a loopback peer even with a valid token.
+
+| Limit                                             | Value  |
+| ------------------------------------------------- | ------ |
+| MCP request body                                  | 16 MiB |
+| Control request body                              | 64 KiB |
+| Request line and headers                          | 16 KiB |
+| In-flight body budget per listener                | 64 MiB |
+| Connections per listener                          | 128    |
+| Time to read a request, including idle keep-alive | 30 s   |
+| Concurrent SSE subscriptions                      | 8      |
+
+The read deadline does not run while waiting for confirmation or streaming events.
+Changing authentication or rotating the MCP token closes active subscriptions and
+cancels pending approvals. Confirmation details show a bounded preview, not raw bodies.
+
+Environment, filter, finding, file, scope and Tamper changes now use their **Manage**
+groups. Core hides those operations, including scope creation and renaming. Full asks for
+confirmation by default. Existing custom group modes still apply.
+
 ## API Control
 
 The plugin exposes a localhost-only control endpoint at `http://127.0.0.1:<port>/control`.

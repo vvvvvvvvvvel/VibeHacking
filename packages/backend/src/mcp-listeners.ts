@@ -1,9 +1,11 @@
 import type { Server as NetServer } from "net";
 
 import { Blob, Response as CaidoResponse } from "caido:http";
-import type { Request as CaidoRequest } from "caido:http";
+import type { AccessEndpoint } from "shared";
 
-import { createHttpServer, type HttpHandler } from "./server";
+import type { AccessTokens } from "./access-tokens";
+import { checkRequest } from "./request-guard";
+import { createHttpServer, type HttpHandler, type RequestCheck } from "./server";
 import type { MCPSDK } from "./types/sdk";
 
 const CONTROL_BIND_HOST = "127.0.0.1";
@@ -11,6 +13,7 @@ const CONTROL_BIND_HOST = "127.0.0.1";
 type RuntimeServer = NetServer;
 
 type Route = {
+    endpoint: AccessEndpoint;
     path: string;
     handler: HttpHandler;
 };
@@ -30,6 +33,7 @@ type ListenerState = {
 
 type ListenerManagerOptions = {
     sdk: MCPSDK;
+    access: AccessTokens;
     controlEndpointPath: string;
     mcpEndpointPath: string;
     controlHandler: HttpHandler;
@@ -48,15 +52,6 @@ type ApplyOptions = {
 const normalizeHost = (host: string) =>
     host.trim().toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
 
-const getRequestPath = (req: CaidoRequest) => {
-    const urlStr = req.url;
-    const pathStart =
-        urlStr.indexOf("://") >= 0
-            ? urlStr.indexOf("/", urlStr.indexOf("://") + 3)
-            : urlStr.indexOf("/");
-    return pathStart >= 0 ? urlStr.slice(pathStart).split("?")[0] : "/";
-};
-
 const getBindHost = (host: string) => {
     const normalized = normalizeHost(host);
     return normalized === "localhost" ? CONTROL_BIND_HOST : host.trim();
@@ -69,6 +64,7 @@ const canShareControlListener = (host: string) => {
 
 export class McpListenerManager {
     private readonly sdk: MCPSDK;
+    private readonly access: AccessTokens;
     private readonly controlEndpointPath: string;
     private readonly mcpEndpointPath: string;
     private readonly controlHandler: HttpHandler;
@@ -83,6 +79,7 @@ export class McpListenerManager {
 
     constructor(options: ListenerManagerOptions) {
         this.sdk = options.sdk;
+        this.access = options.access;
         this.controlEndpointPath = options.controlEndpointPath;
         this.mcpEndpointPath = options.mcpEndpointPath;
         this.controlHandler = options.controlHandler;
@@ -150,11 +147,13 @@ export class McpListenerManager {
     }
 
     private createSpecs({ mcpHost, port, mcpEnabled }: ApplyOptions): ListenerSpec[] {
-        const controlRoute = {
+        const controlRoute: Route = {
+            endpoint: "control",
             path: this.controlEndpointPath,
             handler: this.controlHandler,
         };
-        const mcpRoute = {
+        const mcpRoute: Route = {
+            endpoint: "mcp",
             path: this.mcpEndpointPath,
             handler: async (...args: Parameters<HttpHandler>) => {
                 if (!this.isMcpEnabled()) {
@@ -201,14 +200,11 @@ export class McpListenerManager {
         return specs;
     }
 
-    private createRoutedHandler(routes: Route[]): HttpHandler {
-        return async (request, context) => {
-            const path = getRequestPath(request);
-            const route = routes.find((candidate) => candidate.path === path);
-            if (route === undefined) {
-                return new CaidoResponse(new Blob(["Not Found"]), { status: 404 });
-            }
-            return await route.handler(request, context);
+    private createRequestCheck(spec: ListenerSpec): RequestCheck {
+        return ({ path, headers }, context) => {
+            const route = spec.routes.find((candidate) => candidate.path === path);
+            if (!route) return 404;
+            return checkRequest(route.endpoint, headers, context, spec, this.access);
         };
     }
 
@@ -243,7 +239,12 @@ export class McpListenerManager {
             host: spec.host,
             port: spec.port,
             listen: false,
-            handler: this.createRoutedHandler(spec.routes),
+            check: this.createRequestCheck(spec),
+            handler: async (request, context) => {
+                const route = spec.routes.find((candidate) => candidate.path === context.path);
+                if (!route) return new CaidoResponse(new Blob(["Not Found"]), { status: 404 });
+                return await route.handler(request, context);
+            },
         });
         try {
             await this.listenServer(server, spec);

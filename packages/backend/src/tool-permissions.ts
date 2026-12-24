@@ -9,7 +9,7 @@ import type {
     ToolPermissions,
 } from "shared";
 
-import { getKvSdk, type KVSDK, type MCPSDK } from "./types/sdk";
+import type { MCPSDK } from "./types/sdk";
 
 export enum ToolGroupId {
     LogSafe = "group-log",
@@ -195,7 +195,6 @@ const mergeKnownStates = (
 
 export class ToolPermissionsStore {
     private readonly sdk: MCPSDK;
-    private readonly kv: KVSDK;
     private readonly permissionsPath: string;
     private keyDefined = false;
     private persistQueue: Promise<void> = Promise.resolve();
@@ -206,14 +205,13 @@ export class ToolPermissionsStore {
 
     constructor(sdk: MCPSDK) {
         this.sdk = sdk;
-        this.kv = getKvSdk(sdk);
         this.permissionsPath = join(this.sdk.meta.path(), "tool-permissions.json");
     }
 
     async load(): Promise<void> {
         await this.defineKey();
         try {
-            const stored = await this.kv.get(TOOL_PERMISSIONS_KEY);
+            const stored = await this.sdk.kv.get(TOOL_PERMISSIONS_KEY);
             if (stored !== null && stored !== undefined) {
                 const migrated = this.applyStoredPermissions(stored);
                 if (migrated) await this.save();
@@ -335,12 +333,12 @@ export class ToolPermissionsStore {
 
     private async saveInternal(): Promise<void> {
         await this.defineKey();
-        await this.kv.set(TOOL_PERMISSIONS_KEY, { states: this.states });
+        await this.sdk.kv.set(TOOL_PERMISSIONS_KEY, { states: this.states });
     }
 
     private async defineKey() {
         if (this.keyDefined) return;
-        await this.kv.define(TOOL_PERMISSIONS_KEY, { exportable: true });
+        await this.sdk.kv.define(TOOL_PERMISSIONS_KEY, { exportable: true });
         this.keyDefined = true;
     }
 

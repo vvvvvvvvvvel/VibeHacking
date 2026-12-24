@@ -51,7 +51,7 @@ export const registerHostedFileTools = ({
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.hostedFile.create",
-        group: ToolGroupId.HostedFileSafe,
+        group: ToolGroupId.HostedFileUnsafe,
         toolName: "create_hosted_file",
         description:
             "Create a file in the Files section. " +

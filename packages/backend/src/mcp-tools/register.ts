@@ -7,8 +7,9 @@ import type { GraphqlExecutor } from "../graphql";
 import type { ToolGroupId, ToolPermissionsStore } from "../tool-permissions";
 import type { MCPSDK } from "../types/sdk";
 
+import { formatConfirmation } from "./confirmation";
 import type { ActionPayload, ToolResult } from "./shared";
-import { formatDetails, isToolResult } from "./shared";
+import { isToolResult } from "./shared";
 
 export type ToolContext = {
     server: McpServer;
@@ -39,10 +40,14 @@ const executeAction = async (
     }
     const needsConfirm = mode === "confirm";
     if (needsConfirm) {
+        const { summary, details } = formatConfirmation(payload.toolName, payload.params);
         const { id, promise } = store.createPendingAction(
             payload.action,
             payload.params,
             async () => {
+                if (permissions.getModeForAction(payload.action) === "disabled") {
+                    throw new Error("Tool disabled");
+                }
                 const result = await store.runAction(payload.action, payload.params);
                 if (isToolResult(result)) return result;
                 return { content: [{ type: "text", text: "ok" }] };
@@ -50,9 +55,10 @@ const executeAction = async (
         );
         sdk.api.send(
             "vibe-hacking:tool-action-confirmation-requested",
-            payload.action,
-            formatDetails(payload),
+            payload.toolName,
+            details,
             id,
+            summary,
         );
         const result = await promise;
         if (result.error !== undefined) {
@@ -109,6 +115,7 @@ export const registerToolAction = (
         },
         async (input: unknown) => {
             const payload: ActionPayload = {
+                toolName: config.toolName,
                 action: config.action,
                 params: input as Record<string, unknown>,
             };

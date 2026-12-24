@@ -2,6 +2,7 @@ import { Buffer } from "buffer";
 import * as net from "net";
 
 import { Blob, Headers, Request, Response } from "caido:http";
+import { MCP_CONTROL_ENDPOINT_PATH } from "shared";
 
 declare module "net" {
     interface Socket {
@@ -16,10 +17,9 @@ export type HandlerResult = {
 };
 
 export type HttpRequestContext = {
+    path: string;
     remoteAddress?: string;
-    remotePort?: number;
     localAddress?: string;
-    localPort?: number;
 };
 
 export type HttpHandler = (
@@ -31,110 +31,112 @@ type ServerOptions = {
     host: string;
     port: number;
     handler: HttpHandler;
+    check: RequestCheck;
     listen?: boolean;
 };
 
-type ParsedRequest =
-    | { kind: "need_more" }
-    | { kind: "chunked_unsupported"; remaining: Uint8Array }
-    | { kind: "bad_request"; remaining: Uint8Array }
-    | { kind: "ok"; request: Request; remaining: Uint8Array };
+export const MAX_BODY_BYTES = 16 * 1024 * 1024;
+const MAX_CONTROL_BYTES = 64 * 1024;
+const MAX_HEADER_BYTES = 16 * 1024;
+const MAX_BUFFERED_BYTES = 64 * 1024 * 1024;
+const MAX_CONNECTIONS = 128;
+const READ_TIMEOUT_MS = 30_000;
 
-const isHandlerResult = (value: unknown): value is HandlerResult => {
-    return value !== null && typeof value === "object" && "response" in value;
+type RequestHead = {
+    method: string;
+    path: string;
+    url: string;
+    headers: Headers;
+    length: number;
 };
 
-const CR = 13;
-const LF = 10;
+export type RequestCheck = (head: RequestHead, context: HttpRequestContext) => number | undefined;
 
-function findHeaderEnd(buf: Uint8Array): number {
-    for (let i = 0; i + 3 < buf.length; i += 1) {
-        if (buf[i] === CR && buf[i + 1] === LF && buf[i + 2] === CR && buf[i + 3] === LF) {
-            return i;
-        }
+const singletonHeaders = new Set([
+    "host",
+    "authorization",
+    "content-length",
+    "content-type",
+    "origin",
+]);
+
+function parseHead(bytes: Uint8Array): RequestHead | number {
+    const lines = Buffer.from(bytes).toString("latin1").split("\r\n");
+    const start = /^([A-Z]+) (\/[^\s#\\]*) HTTP\/1\.[01]$/.exec(lines.shift() ?? "");
+    const method = start?.[1];
+    const target = start?.[2];
+    if (method === undefined || target === undefined) return 400;
+    const headers = new Headers();
+    for (const line of lines) {
+        const colon = line.indexOf(":");
+        if (colon < 1 || /[\r\n\0]/.test(line)) return 400;
+        const key = line.slice(0, colon).toLowerCase();
+        if (!/^[!#$%&'*+.^_|~0-9a-z-]+$/.test(key)) return 400;
+        if (singletonHeaders.has(key) && headers.has(key)) return 400;
+        headers.append(key, line.slice(colon + 1).trim());
     }
-    return -1;
+    const host = headers.get("host");
+    if (host === null || host === "") return 400;
+    if (headers.has("transfer-encoding")) return headers.has("content-length") ? 400 : 501;
+    const rawLength = headers.get("content-length") ?? "0";
+    if (!/^\d+$/.test(rawLength)) return 400;
+    const length = Number(rawLength);
+    const path = target.split("?", 1)[0] ?? "";
+    if (length > (path === MCP_CONTROL_ENDPOINT_PATH ? MAX_CONTROL_BYTES : MAX_BODY_BYTES)) {
+        return 413;
+    }
+    if (method === "GET" && length > 0) return 400;
+    return { method, path, headers, url: "http://" + host + target, length };
 }
 
-function parseRequest(buffer: Uint8Array): ParsedRequest {
-    const headerEnd = findHeaderEnd(buffer);
-    if (headerEnd === -1) return { kind: "need_more" };
+const errors: Record<number, string> = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    413: "payload_too_large",
+    431: "headers_too_large",
+    501: "transfer_encoding_unsupported",
+    503: "server_busy",
+};
 
-    const headerBytes = buffer.slice(0, headerEnd);
-    const headerText = Buffer.from(headerBytes).toString("latin1");
-    const lines = headerText.split("\r\n");
-    const [requestLine, ...headerLines] = lines;
-
-    if (requestLine === undefined || requestLine === "") {
-        return { kind: "bad_request", remaining: buffer.slice(headerEnd + 4) };
-    }
-
-    const [method, target] = requestLine.split(" ");
-    if (method === undefined || method === "" || target === undefined || target === "") {
-        return { kind: "bad_request", remaining: buffer.slice(headerEnd + 4) };
-    }
-
-    const headers = new Headers();
-    for (const line of headerLines) {
-        const idx = line.indexOf(":");
-        if (idx === -1) continue;
-        const key = line.slice(0, idx).trim();
-        const value = line.slice(idx + 1).trim();
-        if (key !== "") headers.append(key, value);
-    }
-
-    const transferEncoding = headers.get("transfer-encoding");
-    if (transferEncoding !== null && transferEncoding.toLowerCase().includes("chunked")) {
-        return { kind: "chunked_unsupported", remaining: new Uint8Array(0) };
-    }
-
-    const contentLengthHeader = headers.get("content-length");
-    const contentLength =
-        contentLengthHeader !== null && contentLengthHeader !== ""
-            ? Number(contentLengthHeader)
-            : 0;
-    if (!Number.isFinite(contentLength) || contentLength < 0) {
-        return { kind: "bad_request", remaining: buffer.slice(headerEnd + 4) };
-    }
-
-    const bodyStart = headerEnd + 4;
-    const totalNeeded = bodyStart + contentLength;
-    if (buffer.length < totalNeeded) return { kind: "need_more" };
-
-    const bodyBytes = contentLength > 0 ? buffer.slice(bodyStart, totalNeeded) : undefined;
-    const remaining = buffer.slice(totalNeeded);
-
-    const host = headers.get("host");
-    if (!target.startsWith("http://") && !target.startsWith("https://")) {
-        if (host === null || host === "") {
-            return { kind: "bad_request", remaining };
-        }
-    }
-
-    let url: string;
-    if (target.startsWith("http://") || target.startsWith("https://")) {
-        url = target;
-    } else {
-        const origin = `http://${host ?? "127.0.0.1"}`;
-        if (target === "*") {
-            url = `${origin}/`;
-        } else if (target.startsWith("/")) {
-            url = `${origin}${target}`;
-        } else {
-            url = `${origin}/${target}`;
-        }
-    }
-
-    const bodyBuffer = bodyBytes
-        ? bodyBytes.buffer.slice(bodyBytes.byteOffset, bodyBytes.byteOffset + bodyBytes.byteLength)
-        : undefined;
-    const request = new Request(url, {
-        method,
-        headers,
-        body: bodyBuffer ? new Blob([bodyBuffer]) : undefined,
+function rejection(status: number) {
+    const code = errors[status] ?? "internal_error";
+    const headers = new Headers({
+        "content-type": "application/json",
+        "cache-control": "no-store",
     });
+    if (status === 401) headers.set("www-authenticate", "Bearer");
+    return new Response(
+        new Blob([
+            JSON.stringify({ ok: false, error: { code, message: code.replaceAll("_", " ") } }),
+        ]),
+        { status, headers },
+    );
+}
 
-    return { kind: "ok", request, remaining };
+class HeaderReader {
+    private readonly bytes = new Uint8Array(MAX_HEADER_BYTES);
+    private size = 0;
+
+    read(chunk: Uint8Array, offset: number) {
+        while (offset < chunk.length) {
+            this.bytes[this.size++] = chunk[offset++]!;
+            if (
+                this.size >= 4 &&
+                this.bytes[this.size - 4] === 13 &&
+                this.bytes[this.size - 3] === 10 &&
+                this.bytes[this.size - 2] === 13 &&
+                this.bytes[this.size - 1] === 10
+            ) {
+                const head = parseHead(this.bytes.subarray(0, this.size - 4));
+                this.size = 0;
+                return { head, offset };
+            }
+            if (this.size === MAX_HEADER_BYTES) return { head: 431, offset };
+        }
+        return undefined;
+    }
 }
 
 function shouldKeepAliveByRequest(request: Request): boolean {
@@ -158,36 +160,17 @@ function isBodyStream(body: unknown): body is BodyStream {
 
 async function writeResponse(socket: net.Socket, response: Response, keepOpen: boolean) {
     const bodyAny = (response as { body?: unknown }).body;
-    const isStream = isBodyStream(bodyAny);
-
     const headers = new Headers(response.headers);
-    headers.set("connection", keepOpen ? "keep-alive" : "close");
     const contentType = headers.get("content-type") ?? "";
     const isSse = contentType.includes("text/event-stream");
-    if (isStream || isSse) {
+    // SSE is close-delimited; ordinary responses need a length for HTTP keep-alive.
+    headers.set("connection", keepOpen && !isSse ? "keep-alive" : "close");
+    headers.delete("transfer-encoding");
+    const bodyBuf = isSse ? undefined : Buffer.from(await response.arrayBuffer());
+    if (isSse) {
         headers.delete("content-length");
-        headers.delete("transfer-encoding");
-    }
-
-    if (
-        !isStream &&
-        !isSse &&
-        !headers.has("content-length") &&
-        !headers.has("transfer-encoding")
-    ) {
-        const bodyBuf = Buffer.from(await response.arrayBuffer());
-        headers.set("content-length", String(bodyBuf.length));
-
-        let headerText = `HTTP/1.1 ${response.status} ${response.statusText || ""}\r\n`;
-        headers.forEach((value, key) => {
-            headerText += `${key}: ${value}\r\n`;
-        });
-        headerText += "\r\n";
-
-        socket.write(Buffer.from(headerText, "utf8"));
-        if (bodyBuf.length > 0) socket.write(bodyBuf);
-        if (!keepOpen) socket.end();
-        return;
+    } else {
+        headers.set("content-length", String(bodyBuf?.length ?? 0));
     }
 
     let headerText = `HTTP/1.1 ${response.status} ${response.statusText || ""}\r\n`;
@@ -197,12 +180,13 @@ async function writeResponse(socket: net.Socket, response: Response, keepOpen: b
     headerText += "\r\n";
     socket.write(Buffer.from(headerText, "utf8"));
 
-    if (isSse && !isStream) {
+    if (bodyBuf !== undefined) {
+        if (bodyBuf.length > 0) socket.write(bodyBuf);
         if (!keepOpen) socket.end();
         return;
     }
 
-    if (isStream) {
+    if (isBodyStream(bodyAny)) {
         const reader = bodyAny.getReader();
         while (true) {
             const { done, value } = await reader.read();
@@ -241,10 +225,6 @@ async function writeResponse(socket: net.Socket, response: Response, keepOpen: b
                     socket.write(Buffer.from(out, "utf8"));
                     continue;
                 }
-                if (contentType.includes("application/json")) {
-                    socket.write(Buffer.from(JSON.stringify(chunk), "utf8"));
-                    continue;
-                }
                 socket.write(Buffer.from(JSON.stringify(chunk), "utf8"));
                 continue;
             }
@@ -256,114 +236,139 @@ async function writeResponse(socket: net.Socket, response: Response, keepOpen: b
                 socket.write(Buffer.from(String(chunk), "utf8"));
             }
         }
-        if (!keepOpen) socket.end();
-        return;
+        if (socket.destroyed !== true) socket.end();
     }
-
-    const bodyBuf = Buffer.from(await response.arrayBuffer());
-    if (bodyBuf.length > 0) socket.write(bodyBuf);
-    if (!keepOpen) socket.end();
 }
 
-export function createHttpServer({ host, port, handler, listen = true }: ServerOptions) {
+export function createHttpServer({ host, port, handler, check, listen = true }: ServerOptions) {
+    let connections = 0;
+    let reserved = 0;
     const server = net.createServer((socket) => {
-        let buffer: Uint8Array = new Uint8Array(new ArrayBuffer(0));
-        let chain: Promise<void> = Promise.resolve();
+        socket.on("error", () => socket.destroy());
+        if (connections >= MAX_CONNECTIONS) {
+            socket.destroy();
+            return;
+        }
+        connections++;
+        // Caido can populate the peer addresses after the connection callback.
+        const requestContext = (path: string): HttpRequestContext => ({
+            path,
+            remoteAddress: socket.remoteAddress,
+            localAddress: socket.localAddress,
+        });
+        const reader = new HeaderReader();
+        let current:
+            { head: RequestHead; body: Uint8Array<ArrayBuffer>; filled: number } | undefined;
+        let busy = false;
+        let closed = false;
+        let streaming = false;
+        let queuedBytes = 0;
+        const queue: Uint8Array[] = [];
+        const startTimer = () => setTimeout(() => socket.destroy(), READ_TIMEOUT_MS);
+        let timer = startTimer();
 
-        const enqueue = (fn: () => Promise<void>) => {
-            chain = chain.then(fn).catch(() => {
-                try {
-                    socket.destroy();
-                } catch {
-                    return;
-                }
-            });
+        const releaseBody = () => {
+            reserved -= current?.head.length ?? 0;
+            current = undefined;
         };
 
-        socket.on("error", () => {
+        socket.once("close", () => {
+            closed = true;
+            connections--;
+            clearTimeout(timer);
+            if (!busy) releaseBody();
+            queue.length = 0;
+        });
+
+        const reject = async (status: number) => {
+            closed = true;
+            clearTimeout(timer);
+            await writeResponse(socket, rejection(status), false);
+        };
+
+        const serve = async (request: Request, context: HttpRequestContext) => {
+            let result: Response | HandlerResult;
             try {
-                socket.destroy();
+                result = await handler(request, context);
             } catch {
+                await reject(500);
                 return;
             }
-        });
+            const reply = "response" in result ? result : { response: result };
+            const keepOpen = reply.keepOpen ?? shouldKeepAliveByRequest(request);
+            if (keepOpen && reply.onSocket) {
+                streaming = true;
+                reply.onSocket(socket);
+            }
+            if (closed) return;
+            if (!keepOpen) closed = true;
+            await writeResponse(socket, reply.response, keepOpen);
+        };
 
-        socket.on("end", () => {
-            enqueue(() => {
-                if (socket.destroyed !== true) {
-                    socket.end();
+        const drain = async () => {
+            if (busy) return;
+            busy = true;
+            try {
+                while (!closed && queue.length > 0) {
+                    const chunk = queue.shift()!;
+                    queuedBytes -= chunk.length;
+                    let offset = 0;
+                    while (!closed && offset < chunk.length) {
+                        if (!current) {
+                            const parsed = reader.read(chunk, offset);
+                            if (!parsed) break;
+                            const { head } = parsed;
+                            if (typeof head === "number") return await reject(head);
+                            offset = parsed.offset;
+                            const denial = check(head, requestContext(head.path));
+                            if (denial !== undefined) return await reject(denial);
+                            if (reserved + head.length > MAX_BUFFERED_BYTES)
+                                return await reject(503);
+                            current = { head, body: new Uint8Array(head.length), filled: 0 };
+                            reserved += head.length;
+                        }
+                        const { head, body } = current;
+                        const size = Math.min(head.length - current.filled, chunk.length - offset);
+                        body.set(chunk.subarray(offset, offset + size), current.filled);
+                        offset += size;
+                        current.filled += size;
+                        if (current.filled < head.length) continue;
+
+                        clearTimeout(timer);
+                        // Credentials may have changed since the headers arrived.
+                        const context = requestContext(head.path);
+                        const denial = check(head, context);
+                        if (denial !== undefined) return await reject(denial);
+                        const req = new Request(head.url, {
+                            method: head.method,
+                            headers: head.headers,
+                            body: head.length > 0 ? new Blob([body.buffer]) : undefined,
+                        });
+                        await serve(req, context);
+                        releaseBody();
+                        if (closed || streaming) return;
+                        timer = startTimer();
+                    }
                 }
-                return Promise.resolve();
-            });
-        });
+            } finally {
+                busy = false;
+                if (closed) releaseBody();
+            }
+        };
 
         socket.on("data", (chunk: Uint8Array) => {
-            enqueue(async () => {
-                const merged = new Uint8Array(new ArrayBuffer(buffer.length + chunk.length));
-                merged.set(buffer, 0);
-                merged.set(chunk, buffer.length);
-                buffer = merged;
-
-                while (true) {
-                    const parsed = parseRequest(buffer);
-
-                    if (parsed.kind === "need_more") return;
-
-                    if (parsed.kind === "chunked_unsupported") {
-                        const resp = new Response(
-                            new Blob(["Transfer-Encoding: chunked is not supported"]),
-                            {
-                                status: 501,
-                            },
-                        );
-                        await writeResponse(socket, resp, false);
-                        socket.end();
-                        return;
-                    }
-
-                    if (parsed.kind === "bad_request") {
-                        buffer = parsed.remaining;
-                        const resp = new Response(new Blob(["Bad Request"]), {
-                            status: 400,
-                        });
-                        await writeResponse(socket, resp, false);
-                        return;
-                    }
-
-                    buffer = parsed.remaining;
-
-                    const reqKeepAlive = shouldKeepAliveByRequest(parsed.request);
-
-                    try {
-                        const result = await handler(parsed.request, {
-                            remoteAddress: socket.remoteAddress,
-                            remotePort: socket.remotePort,
-                            localAddress: socket.localAddress,
-                            localPort: socket.localPort,
-                        });
-
-                        const responseResult = isHandlerResult(result)
-                            ? result
-                            : { response: result };
-                        const keepOpen =
-                            typeof responseResult.keepOpen === "boolean"
-                                ? responseResult.keepOpen
-                                : reqKeepAlive;
-
-                        if (keepOpen) responseResult.onSocket?.(socket);
-                        await writeResponse(socket, responseResult.response, keepOpen);
-                        if (!keepOpen) return;
-                    } catch {
-                        const resp = new Response(new Blob(["Internal Server Error"]), {
-                            status: 500,
-                        });
-                        await writeResponse(socket, resp, false);
-                        return;
-                    }
-
-                    if (socket.destroyed === true) return;
-                }
-            });
+            if (closed) return;
+            // Do not queue unbounded pipelined input behind an approval or a live SSE response.
+            if (
+                streaming ||
+                (busy && (queuedBytes + chunk.length > 64 * 1024 || queue.length >= 64))
+            ) {
+                socket.destroy();
+                return;
+            }
+            queuedBytes += chunk.length;
+            queue.push(chunk);
+            void drain().catch(() => socket.destroy());
         });
     });
 

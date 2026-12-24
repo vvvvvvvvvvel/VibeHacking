@@ -3,6 +3,9 @@ import { mkdtemp, readFile, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 
+import type { KVSDK, KVValue } from "caido:plugin";
+
+import { AccessTokens } from "../packages/backend/src/access-tokens";
 import { ConfirmActionStore } from "../packages/backend/src/confirm-actions";
 import { executeGraphql } from "../packages/backend/src/graphql/execute";
 import {
@@ -11,15 +14,17 @@ import {
     MAX_REGEX_EXCERPTS,
 } from "../packages/backend/src/history";
 import { McpSettingsStore } from "../packages/backend/src/mcp-settings";
+import { formatConfirmation } from "../packages/backend/src/mcp-tools/confirmation";
 import {
     decodeRawHttpRequest,
     rawHttpRequestSchema,
 } from "../packages/backend/src/mcp-tools/raw-request";
 import { ciEnumDefault } from "../packages/backend/src/mcp-tools/shared";
+import { checkRequest } from "../packages/backend/src/request-guard";
 import { ToolPermissionsStore } from "../packages/backend/src/tool-permissions";
-import type { KVSDK, KVValue, MCPSDK } from "../packages/backend/src/types/sdk";
+import type { MCPSDK } from "../packages/backend/src/types/sdk";
 
-class MemoryKv implements KVSDK {
+class MemoryKv implements Pick<KVSDK, "define" | "get" | "set" | "del"> {
     readonly values = new Map<string, KVValue>();
     failSet = false;
     returnNullForMissing: boolean;
@@ -238,8 +243,83 @@ const testConfirmationTimeoutSettings = async () => {
     assert.throws(() => settings.setToolConfirmationTimeout(3601), /between 5 and 3600/);
 };
 
+const testAccessTokens = async () => {
+    const kv = new MemoryKv();
+    const access = new AccessTokens(kv);
+    assert.equal(access.accepts("control", ""), false);
+    await access.load();
+    assert.equal(access.enabled, false);
+    const headers = new Headers({ host: "localhost:3333" });
+    const listener = { host: "127.0.0.1", port: 3333 };
+    const context = { path: "/control", remoteAddress: "::ffff:127.0.0.1" };
+    const check = () => checkRequest("control", headers, context, listener, access);
+    assert.equal(check(), undefined);
+    assert.equal(
+        checkRequest(
+            "control",
+            headers,
+            { ...context, remoteAddress: "192.0.2.1" },
+            listener,
+            access,
+        ),
+        403,
+    );
+    headers.set("origin", "null");
+    assert.equal(check(), 403);
+    headers.delete("origin");
+    headers.set("host", "example.invalid:3333");
+    assert.equal(check(), 403);
+    headers.set("host", "127.0.0.1:3334");
+    assert.equal(check(), 403);
+    headers.set("host", "127.0.0.1:3333");
+    kv.failSet = true;
+    await assert.rejects(access.setEnabled(true), /KV write failed/);
+    assert.equal(access.enabled, false);
+    kv.failSet = false;
+    await access.setEnabled(true);
+    const before = access.get("control");
+    assert.equal(check(), 401);
+    headers.set("authorization", "Bearer " + access.get("mcp"));
+    assert.equal(check(), 401);
+    headers.set("authorization", "Bearer " + before);
+    assert.equal(check(), undefined);
+    const reloaded = new AccessTokens(kv);
+    await reloaded.load();
+    assert.equal(reloaded.get("control"), before);
+    kv.failSet = true;
+    await assert.rejects(access.rotate("control"), /KV write failed/);
+    assert.equal(check(), undefined);
+    kv.failSet = false;
+    await access.rotate("control");
+    assert.equal(check(), 401);
+    assert.equal(access.get("mcp"), reloaded.get("mcp"));
+    await access.setEnabled(false);
+    assert.equal(check(), undefined);
+    assert.equal(kv.values.size, 0);
+    kv.values.set("mcp-access-tokens", { mcp: "bad" });
+    await assert.rejects(reloaded.load(), /Invalid stored access tokens/);
+    assert.equal(reloaded.accepts("mcp", ""), false);
+};
+
+const testConfirmationPreview = () => {
+    const raw = "GET /status?hidden=test HTTP/1.1\r\nAuthorization: private\r\n\r\n";
+    for (const input of [{ raw_text: raw }, { raw_base64: Buffer.from(raw).toString("base64") }]) {
+        const info = formatConfirmation("send_raw_requests", {
+            items: [{ host: "127.0.0.1", port: 3333, ...input }],
+        });
+        assert.match(info.summary, /Local address: GET http:\/\/127\.0\.0\.1:3333\/status$/);
+        assert.doesNotMatch(JSON.stringify(info), /hidden|private|Authorization/);
+    }
+    const info = formatConfirmation("set_environment_variable", { name: "test", value: "private" });
+    assert.doesNotMatch(info.details, /private/);
+};
+
 const testConfirmationTimeout = async () => {
-    const store = new ConfirmActionStore(() => 10);
+    const closed: number[] = [];
+    const store = new ConfirmActionStore(
+        () => 10,
+        (id) => closed.push(id),
+    );
     const pending = store.createPendingAction("test.action", { value: 1 }, () =>
         Promise.resolve("ok"),
     );
@@ -247,6 +327,7 @@ const testConfirmationTimeout = async () => {
 
     assert.equal(result.confirmed, false);
     assert.match(result.error ?? "", /timed out/);
+    assert.deepEqual(closed, [pending.id]);
     assert.equal(await store.resolveToolActionConfirmation(pending.id, true), null);
 };
 
@@ -377,6 +458,8 @@ const main = async () => {
     await testPermissionMutationsAreSerialized();
     await testPermissionSnapshotsAreIsolated();
     await testPermissionProfiles();
+    await testAccessTokens();
+    testConfirmationPreview();
     await testConfirmationTimeoutSettings();
     await testConfirmationTimeout();
     await testConfirmationResolutionClearsTimeout();

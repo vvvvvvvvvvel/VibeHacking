@@ -1,5 +1,6 @@
 export type McpSettings = {
     enabled: boolean;
+    authenticationEnabled: boolean;
     host: string;
     port: number;
     confirmationTimeoutSeconds: number;
@@ -13,6 +14,7 @@ export type McpConfigInput = {
 };
 
 export type ToolPermissionProfile = "core" | "full";
+export type AccessEndpoint = "mcp" | "control";
 
 export type McpServerState = {
     settings: McpSettings;
@@ -23,6 +25,9 @@ export type BackendAPI = {
     getMcpServerState: () => Promise<McpServerState>;
     getMcpServerSettings: () => Promise<McpSettings>;
     setMcpServerEnabled: (enabled: boolean) => Promise<McpSettings>;
+    setAuthenticationEnabled: (enabled: boolean) => Promise<McpSettings>;
+    getAccessToken: (endpoint: AccessEndpoint) => Promise<string>;
+    rotateAccessToken: (endpoint: AccessEndpoint) => Promise<void>;
     updateMcpServerConfig: (config: McpConfigInput) => Promise<McpSettings>;
     setToolConfirmationTimeout: (seconds: number) => Promise<McpSettings>;
     getToolGroupPermissionModes: () => Promise<ToolPermissions>;
@@ -37,7 +42,9 @@ export type BackendEvents = {
         action: string,
         details: string,
         id: number,
+        summary: string,
     ) => void;
+    "vibe-hacking:tool-action-confirmation-closed": (id: number) => void;
     "vibe-hacking:mcp-server-settings-changed": (settings: McpSettings) => void;
     "vibe-hacking:tool-group-permission-modes-changed": (permissions: ToolPermissions) => void;
 };
@@ -68,4 +75,4 @@ export const MCP_MIN_CONFIRMATION_TIMEOUT_SECONDS = 5;
 export const MCP_MAX_CONFIRMATION_TIMEOUT_SECONDS = 3600;
 export const MCP_ENDPOINT_PATH = "/mcp";
 export const MCP_CONTROL_ENDPOINT_PATH = "/control";
-export const MCP_PLUGIN_VERSION = "4.0.0";
+export const MCP_PLUGIN_VERSION = "4.1.0";

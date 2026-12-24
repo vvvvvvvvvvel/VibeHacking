@@ -6,9 +6,6 @@ import type { FrontendSDK } from "@/types";
 
 const DIALOG_ROOT_SELECTOR = '[data-pc-name="dialog"][data-pc-section="root"]';
 const DIALOG_CONTENT_SELECTOR = ".mcp-dialog";
-const DETAILS_TOGGLE_SELECTOR = "[data-mcp-details-toggle]";
-const DETAILS_BODY_SELECTOR = "[data-mcp-details-body]";
-const DETAILS_CHEVRON_SELECTOR = "[data-mcp-details-chevron]";
 const DIALOG_STYLE_ID = "mcp-dialog-styles";
 type DialogHandle = {
     close: () => void;
@@ -46,27 +43,6 @@ const applyRootChrome = (root: HTMLElement) => {
 const applyMaskChrome = (mask?: HTMLElement) => {
     if (mask === undefined) return;
     mask.classList.add("mcp-dialog-mask");
-};
-
-const attachDetailsFallback = (root: HTMLElement) => {
-    const detailsToggle = root.querySelector(DETAILS_TOGGLE_SELECTOR);
-    const detailsBody = root.querySelector(DETAILS_BODY_SELECTOR);
-    const detailsChevron = root.querySelector(DETAILS_CHEVRON_SELECTOR);
-    if (!(detailsToggle instanceof HTMLButtonElement)) return;
-    if (!(detailsBody instanceof HTMLElement)) return;
-    if (detailsToggle.dataset.mcpDetailsBound !== undefined) return;
-    detailsToggle.dataset.mcpDetailsBound = "true";
-    detailsBody.style.display = "none";
-    if (detailsChevron instanceof HTMLElement) detailsChevron.textContent = "▸";
-    detailsToggle.setAttribute("aria-expanded", "false");
-    detailsToggle.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const isOpen = detailsBody.style.display !== "none";
-        detailsBody.style.display = isOpen ? "none" : "block";
-        detailsToggle.setAttribute("aria-expanded", String(!isOpen));
-        if (detailsChevron instanceof HTMLElement) detailsChevron.textContent = isOpen ? "▸" : "▾";
-    });
 };
 
 const ensureDialogStyles = (container: Document | ShadowRoot = document) => {
@@ -128,7 +104,6 @@ const applyDialogChrome = (
     const rootNode = root.getRootNode();
     ensureDialogStyles(rootNode instanceof ShadowRoot ? rootNode : root.ownerDocument);
     moveMaskIntoPlugin(mask);
-    attachDetailsFallback(root);
     if (closeOnMask) attachMaskClose(root, mask, dialog, onMaskClose);
 };
 
@@ -138,7 +113,9 @@ const setupDialogChrome = (
     onMaskClose?: () => void,
 ) => {
     const attach = () => {
-        const content = document.querySelector(DIALOG_CONTENT_SELECTOR);
+        const content = Array.from(document.querySelectorAll(DIALOG_CONTENT_SELECTOR)).find(
+            (element) => !element.closest(".mcp-dialog-root"),
+        );
         if (!(content instanceof HTMLElement)) return false;
         const root = content.closest(DIALOG_ROOT_SELECTOR);
         if (!(root instanceof HTMLElement)) return false;

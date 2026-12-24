@@ -93,7 +93,7 @@ export const registerEnvTools = ({ server, sdk, graphql, store, permissions }: T
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.env.setVar",
-        group: ToolGroupId.EnvSafe,
+        group: ToolGroupId.EnvUnsafe,
         toolName: "set_environment_variable",
         description:
             "Set one variable in the selected, global, or named environment (overwrites existing; defaults to the selected environment). " +
@@ -162,7 +162,7 @@ export const registerEnvTools = ({ server, sdk, graphql, store, permissions }: T
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.env.create",
-        group: ToolGroupId.EnvSafe,
+        group: ToolGroupId.EnvUnsafe,
         toolName: "create_environment",
         description:
             "Create an environment. " +
@@ -259,7 +259,7 @@ export const registerEnvTools = ({ server, sdk, graphql, store, permissions }: T
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.env.select",
-        group: ToolGroupId.EnvSafe,
+        group: ToolGroupId.EnvUnsafe,
         toolName: "select_environment",
         description: "Select the active environment; pass id=null to clear selection.",
         inputSchema: envSelectSchema,

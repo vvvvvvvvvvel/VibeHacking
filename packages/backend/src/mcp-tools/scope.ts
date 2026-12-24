@@ -71,7 +71,7 @@ export const registerScopeTools = ({ server, sdk, graphql, store, permissions }:
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.scope.create",
-        group: ToolGroupId.ScopeSafe,
+        group: ToolGroupId.ScopeUnsafe,
         toolName: "create_scope",
         description:
             "Create scopes. " +
@@ -111,7 +111,7 @@ export const registerScopeTools = ({ server, sdk, graphql, store, permissions }:
 
     registerToolAction(server, sdk, store, permissions, {
         action: "sdk.scope.rename",
-        group: ToolGroupId.ScopeSafe,
+        group: ToolGroupId.ScopeUnsafe,
         toolName: "rename_scope",
         description: "Rename scopes.",
         inputSchema: scopeRenameSchema,

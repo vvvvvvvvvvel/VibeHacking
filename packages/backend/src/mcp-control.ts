@@ -94,29 +94,22 @@ const errorResponse = (status: number, code: string, message: string) =>
 
 const normalizeParams = (params: unknown) => (params === undefined ? {} : params);
 
-const isLoopbackIpv4 = (address: string) => /^127(?:\.\d{1,3}){3}$/.test(address);
-
-const isLoopbackAddress = (address: string | undefined): boolean => {
-    if (address === undefined || address === "") return false;
-    const normalized = address.trim().toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
-    if (normalized === "localhost" || normalized === "::1" || normalized === "0:0:0:0:0:0:0:1") {
-        return true;
-    }
-    if (isLoopbackIpv4(normalized)) return true;
-    if (normalized.startsWith("::ffff:")) {
-        return isLoopbackIpv4(normalized.slice("::ffff:".length));
-    }
-    return false;
-};
-
 export function createMcpControlHandler(operations: ControlOperations): HttpHandler {
-    return async (request, context) => {
-        if (!isLoopbackAddress(context.remoteAddress)) {
-            return errorResponse(403, "forbidden", "API control is only available from localhost.");
-        }
-
+    return async (request) => {
         if (request.method !== "POST") {
             return errorResponse(405, "method_not_allowed", "Use POST for API control.");
+        }
+        const mediaType = request.headers
+            .get("content-type")
+            ?.split(";", 1)[0]
+            ?.trim()
+            .toLowerCase();
+        if (mediaType !== "application/json") {
+            return errorResponse(
+                415,
+                "unsupported_media_type",
+                "Use application/json for API control.",
+            );
         }
 
         let payload: z.infer<typeof controlRequestSchema>;

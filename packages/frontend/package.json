@@ -1,6 +1,6 @@
 {
     "name": "frontend",
-    "version": "4.0.0",
+    "version": "4.1.0",
     "description": "MCP frontend",
     "type": "module",
     "scripts": {
@@ -13,7 +13,7 @@
         "vue": "^3.5.44"
     },
     "devDependencies": {
-        "@caido/sdk-frontend": "^0.58.3",
+        "@caido/sdk-frontend": "^0.59.2",
         "@vue/tsconfig": "^0.9.1",
         "shared": "workspace:*",
         "vue-tsc": "^3.3.13"

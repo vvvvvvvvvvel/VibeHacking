@@ -1,3 +1,5 @@
+import type { AccessEndpoint } from "shared";
+
 import { McpHttpServer } from "./mcp";
 import type { MCPSDK } from "./types/sdk";
 export type { API } from "./types/api";
@@ -13,6 +15,15 @@ export function init(sdk: MCPSDK) {
     });
     sdk.api.register("setMcpServerEnabled", async (_sdk: MCPSDK, enabled: boolean) => {
         return await mcp.setMcpServerEnabled(enabled);
+    });
+    sdk.api.register("setAuthenticationEnabled", async (_sdk: MCPSDK, enabled: boolean) => {
+        return await mcp.setAuthenticationEnabled(enabled);
+    });
+    sdk.api.register("getAccessToken", async (_sdk: MCPSDK, endpoint: AccessEndpoint) => {
+        return await mcp.getAccessToken(endpoint);
+    });
+    sdk.api.register("rotateAccessToken", async (_sdk: MCPSDK, endpoint: AccessEndpoint) => {
+        await mcp.rotateAccessToken(endpoint);
     });
     sdk.api.register(
         "updateMcpServerConfig",

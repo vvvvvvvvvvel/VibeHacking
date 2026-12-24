@@ -5,15 +5,16 @@
     gap: var(--mcp-space-2);
     padding: var(--mcp-space-1) var(--mcp-space-3);
     border-radius: 999px;
-    border: 1px solid rgba(148, 163, 184, 0.25);
-    background: rgba(30, 41, 59, 0.6);
+    border: 1px solid var(--color-line-subtle, #384356);
+    background: var(--color-surface-subtle, #192336);
     font-size: var(--mcp-text-sm);
-    color: #cbd5f5;
+    color: var(--color-fg-default, #cbd5f5);
 }
 
 .mcp-status.on {
-    border-color: rgba(16, 185, 129, 0.5);
-    color: #d1fae5;
+    border-color: var(--color-line-success, #16805e);
+    background: var(--color-surface-success, #0b342c);
+    color: var(--color-fg-success-strong, #d1fae5);
 }
 
 .mcp-dot {
@@ -21,7 +22,7 @@
     height: var(--mcp-dot-size);
     border-radius: 50%;
     background: #64748b;
-    box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.6);
+    box-shadow: 0 0 0 2px var(--color-surface-subtle, #192336);
 }
 
 .mcp-status.on .mcp-dot {
@@ -37,22 +38,23 @@
 
 /* Tiles */
 .mcp-tile {
-    background: rgba(15, 23, 42, 0.6);
-    border: 1px solid rgba(148, 163, 184, 0.15);
+    background: var(--color-surface-subtle, #192336);
+    border: 1px solid var(--color-line-subtle, #384356);
     border-radius: var(--mcp-radius-md);
     padding: var(--mcp-space-3);
     display: flex;
     flex-direction: column;
     gap: var(--mcp-space-1);
     min-height: 110px;
+    min-width: 0;
     transition:
         border-color 0.2s ease,
         background 0.2s ease;
 }
 
 .mcp-tile:hover {
-    border-color: rgba(148, 163, 184, 0.28);
-    background: rgba(15, 23, 42, 0.72);
+    border-color: var(--color-line-default, #576373);
+    background: var(--color-surface-hover, #263348);
 }
 
 .hint-row {
@@ -76,16 +78,20 @@
 
 /* URL tile */
 .url-tile {
+    --copy-space: calc(var(--mcp-icon-btn-size) + var(--mcp-space-3));
     position: relative;
 }
 
-.url-value {
-    font-size: var(--mcp-text-xl);
+.url-tile .url-value {
+    margin-right: var(--copy-space);
+    overflow-wrap: anywhere;
+    font-size: var(--mcp-text-sm);
     line-height: 1.35;
     margin-top: 2px;
 }
 
 .url-hint {
+    margin-right: var(--copy-space);
     margin-top: var(--mcp-space-2);
     font-size: var(--mcp-text-sm);
     color: var(--mcp-color-hint-strong);
@@ -102,7 +108,37 @@
 .api-control {
     margin-top: var(--mcp-space-3);
     padding-top: var(--mcp-space-3);
-    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    border-top: 1px solid var(--color-line-subtle, #384356);
+}
+
+.auth-row,
+.auth-row__actions,
+.auth-row__label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--mcp-space-3);
+    font-size: var(--mcp-text-sm);
+}
+
+.auth-row {
+    justify-content: space-between;
+}
+
+.auth-row__label {
+    cursor: pointer;
+}
+
+.auth-row__actions {
+    gap: var(--mcp-space-5);
+}
+
+.auth-row__actions .label {
+    margin: 0;
+}
+
+.auth-row__warning {
+    color: var(--color-fg-warn-strong, #facc75);
 }
 
 .api-control__head {
@@ -142,8 +178,8 @@
     min-width: 0;
     padding: var(--mcp-space-1) var(--mcp-space-2);
     border-radius: var(--mcp-radius-sm);
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    background: rgba(2, 6, 23, 0.48);
+    border: 1px solid var(--color-line-subtle, #384356);
+    background: var(--color-surface-page, #090f1d);
     font-size: var(--mcp-text-sm);
     line-height: 1.45;
     white-space: nowrap;
@@ -153,9 +189,9 @@
 
 .api-guide {
     margin-top: var(--mcp-space-3);
-    border: 1px solid rgba(148, 163, 184, 0.2);
+    border: 1px solid var(--color-line-subtle, #384356);
     border-radius: var(--mcp-radius-md);
-    background: rgba(2, 6, 23, 0.38);
+    background: var(--color-surface-subtle, #192336);
     padding: var(--mcp-space-3);
 }
 
@@ -163,16 +199,16 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--mcp-space-2);
-    color: #b6c1d6;
+    color: var(--color-fg-default, #b6c1d6);
     font-size: var(--mcp-text-sm);
     margin-bottom: var(--mcp-space-3);
 }
 
 .api-guide__summary span {
     padding: 3px 8px;
-    border: 1px solid rgba(148, 163, 184, 0.18);
+    border: 1px solid var(--color-line-subtle, #384356);
     border-radius: 999px;
-    background: rgba(15, 23, 42, 0.55);
+    background: var(--color-surface-subtle, #192336);
 }
 
 .api-guide__examples {
@@ -183,13 +219,14 @@
 
 .api-guide__example {
     min-width: 0;
-    border: 1px solid rgba(148, 163, 184, 0.16);
+    border: 1px solid var(--color-line-subtle, #384356);
     border-radius: var(--mcp-radius-sm);
-    background: rgba(15, 23, 42, 0.52);
+    background: var(--color-surface-subtle, #192336);
     padding: var(--mcp-space-2);
 }
 
 .api-guide__example-head {
+    overflow-wrap: anywhere;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -201,7 +238,7 @@
     font-family: var(--mcp-font-mono, ui-monospace), monospace;
     font-size: var(--mcp-text-sm);
     font-weight: 700;
-    color: #e2e8f0;
+    color: var(--color-fg-strong, #e2e8f0);
 }
 
 .api-guide__description {
@@ -215,9 +252,9 @@
     margin: 0;
     padding: var(--mcp-space-2);
     border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    background: rgba(2, 6, 23, 0.7);
-    color: #d7e0ee;
+    border: 1px solid var(--color-line-subtle, #384356);
+    background: var(--color-surface-page, #090f1d);
+    color: var(--color-fg-default, #d7e0ee);
     font-family: var(--mcp-font-mono, ui-monospace), monospace;
     font-size: 12px;
     line-height: 1.45;
@@ -230,18 +267,20 @@
 }
 
 .skill-link-row {
+    overflow-wrap: anywhere;
     margin-top: var(--mcp-space-3);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--mcp-space-3);
-    border: 1px solid rgba(148, 163, 184, 0.16);
+    border: 1px solid var(--color-line-subtle, #384356);
     border-radius: var(--mcp-radius-sm);
-    background: rgba(15, 23, 42, 0.52);
+    background: var(--color-surface-subtle, #192336);
     padding: var(--mcp-space-2);
 }
 
 .skill-link-row__link {
+    color: var(--color-fg-info, #90caff);
     display: inline-block;
     max-width: 100%;
     margin-top: 3px;

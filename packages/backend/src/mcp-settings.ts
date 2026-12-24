@@ -11,7 +11,7 @@ import {
 } from "shared";
 import { z } from "zod";
 
-import { getKvSdk, type KVSDK, type MCPSDK } from "./types/sdk";
+import type { MCPSDK } from "./types/sdk";
 
 export type SettingsSnapshot = {
     enabled: boolean;
@@ -36,7 +36,6 @@ const SETTINGS_KEY = "mcp-server-settings";
 
 export class McpSettingsStore {
     private readonly sdk: MCPSDK;
-    private readonly kv: KVSDK;
     private readonly settingsPath: string;
     private keyDefined = false;
     private persistQueue: Promise<void> = Promise.resolve();
@@ -44,7 +43,6 @@ export class McpSettingsStore {
 
     constructor(sdk: MCPSDK) {
         this.sdk = sdk;
-        this.kv = getKvSdk(sdk);
         this.settingsPath = join(this.sdk.meta.path(), "settings.json");
         this.state = {
             enabled: false,
@@ -78,14 +76,19 @@ export class McpSettingsStore {
         return this.state.confirmationTimeoutSeconds * 1000;
     }
 
-    getMcpServerSettings(endpointPath: string, controlEndpointPath: string): McpSettings {
+    getMcpServerSettings(
+        endpointPath: string,
+        controlEndpointPath: string,
+        authenticationEnabled: boolean,
+    ): McpSettings {
         const displayHost = this.state.host === "0.0.0.0" ? "127.0.0.1" : this.state.host;
         return {
             enabled: this.state.enabled,
+            authenticationEnabled,
             host: this.state.host,
             port: this.state.port,
             confirmationTimeoutSeconds: this.state.confirmationTimeoutSeconds,
-            url: `http://${displayHost}:${this.state.port}${endpointPath}`,
+            url: `http://${displayHost.includes(":") ? "[" + displayHost + "]" : displayHost}:${this.state.port}${endpointPath}`,
             controlUrl: `http://127.0.0.1:${this.state.port}${controlEndpointPath}`,
         };
     }
@@ -114,7 +117,7 @@ export class McpSettingsStore {
     async load(): Promise<SettingsSnapshot | undefined> {
         await this.defineKey();
         try {
-            const stored = await this.kv.get(SETTINGS_KEY);
+            const stored = await this.sdk.kv.get(SETTINGS_KEY);
             if (stored !== null && stored !== undefined) {
                 const snapshot = this.parseSnapshot(stored);
                 await this.clearLegacyFile();
@@ -151,12 +154,12 @@ export class McpSettingsStore {
 
     private async saveInternal(): Promise<void> {
         await this.defineKey();
-        await this.kv.set(SETTINGS_KEY, { ...this.state });
+        await this.sdk.kv.set(SETTINGS_KEY, { ...this.state });
     }
 
     private async defineKey() {
         if (this.keyDefined) return;
-        await this.kv.define(SETTINGS_KEY, { exportable: true });
+        await this.sdk.kv.define(SETTINGS_KEY, { exportable: true });
         this.keyDefined = true;
     }
 
@@ -193,12 +196,12 @@ export class McpSettingsStore {
     }
 
     private validateConfig(input: { host: string; port: number }) {
-        const nextHost = input.host.trim();
-        const nextPort = Math.floor(input.port);
-        if (!nextHost) {
-            throw new Error("Host is required");
+        const nextHost = input.host.trim().replace(/^\[([^\]]+)\]$/, "$1");
+        const nextPort = input.port;
+        if (!z.union([z.ipv4(), z.ipv6(), z.hostname()]).safeParse(nextHost).success) {
+            throw new Error("Use a valid host name or IP address");
         }
-        if (!Number.isFinite(nextPort) || nextPort <= 0 || nextPort > 65535) {
+        if (!Number.isInteger(nextPort) || nextPort <= 0 || nextPort > 65535) {
             throw new Error("Port must be between 1 and 65535");
         }
         return { host: nextHost, port: nextPort };
